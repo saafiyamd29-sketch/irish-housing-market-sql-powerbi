@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?><sqlb_project><db path="irish_housing.db" readonly="0" foreign_keys="1" case_sensitive_like="0" temp_store="0" wal_autocheckpoint="1000" synchronous="2"/><attached/><window><main_tabs open="structure browser pragmas query" current="3"/></window><tab_structure><column_width id="0" width="300"/><column_width id="1" width="0"/><column_width id="2" width="100"/><column_width id="3" width="805"/><column_width id="4" width="0"/><expanded_item id="0" parent="1"/><expanded_item id="1" parent="1"/><expanded_item id="2" parent="1"/><expanded_item id="3" parent="1"/></tab_structure><tab_browse><table title="housing_data" custom_title="0" dock_id="1" table="4,12:mainhousing_data"/><dock_state state="000000ff00000000fd00000001000000020000000000000000fc0100000001fb000000160064006f0063006b00420072006f00770073006500310100000000ffffffff0000011800ffffff000000000000000000000004000000040000000800000008fc00000000"/><default_encoding codec=""/><browse_table_settings/></tab_browse><tab_sql><sql name="SQL 1">-- ============================================================================
+-- IRISH RESIDENTIAL PROPERTY PRICE INDEX (RPPI) ANALYSIS (CSO HPM09)
+-- Author: Saafiya Mudanaldesai | Tool: SQLite | Source: CSO Ireland (Base 2015=100)
+-- ============================================================================
+-- 1. DATA QUALITY &amp; COMPLETENESS AUDIT
+SELECT
+COUNT(*) AS total_rows,
+SUM(CASE WHEN VALUE IS NULL OR TRIM(VALUE) = '' THEN 1 ELSE 0 END) AS missing_values,
+COUNT(DISTINCT &quot;Type of Residential Property&quot;) AS property_categories,
+MIN(Month) AS earliest_period,
+MAX(Month) AS latest_period
+FROM housing_data;
+-- 2. LATEST REGIONAL PROPERTY PRICE INDEX RANKING (HOUSES VS. APARTMENTS)
+WITH LatestMonth AS (
+SELECT MAX(Month) AS max_month
+FROM housing_data
+WHERE VALUE IS NOT NULL AND TRIM(VALUE) != ''
+)
+SELECT
+h.Month,
+h.&quot;Type of Residential Property&quot; AS region_property_type,
+CAST(h.VALUE AS REAL) AS price_index,
+ROUND(CAST(h.VALUE AS REAL) - 100, 1) AS pct_change_since_2015,
+RANK() OVER (ORDER BY CAST(h.VALUE AS REAL) DESC) AS index_rank
+FROM housing_data h
+JOIN LatestMonth lm ON h.Month = lm.max_month
+WHERE h.&quot;Statistic Label&quot; = 'Residential Property Price Index'
+AND h.VALUE IS NOT NULL
+AND TRIM(h.VALUE) != ''
+ORDER BY price_index DESC;
+-- 3. DUBLIN VS. NATIONAL EXCLUDING DUBLIN VS. MID-WEST (LIMERICK REGION)
+SELECT
+SUBSTR(Month, 1, 4) AS year,
+&quot;Type of Residential Property&quot; AS market_segment,
+ROUND(AVG(CAST(VALUE AS REAL)), 2) AS avg_annual_index
+FROM housing_data
+WHERE &quot;Statistic Label&quot; = 'Residential Property Price Index'
+AND &quot;Type of Residential Property&quot; IN (
+'National - all residential properties',
+'Dublin - all residential properties',
+'National excluding Dublin - all residential properties',
+'Mid-West - houses'
+)
+AND VALUE IS NOT NULL AND TRIM(VALUE) != ''
+GROUP BY SUBSTR(Month, 1, 4), &quot;Type of Residential Property&quot;
+ORDER BY year DESC, avg_annual_index DESC;
+-- 4. YEAR-OVER-YEAR (YoY) ANNUAL GROWTH USING LAG() WINDOW FUNCTION
+WITH AnnualIndex AS (
+SELECT
+SUBSTR(Month, 1, 4) AS year,
+&quot;Type of Residential Property&quot; AS segment,
+ROUND(AVG(CAST(VALUE AS REAL)), 2) AS avg_index
+FROM housing_data
+WHERE &quot;Statistic Label&quot; = 'Residential Property Price Index'
+AND &quot;Type of Residential Property&quot; IN (
+'National - all residential properties',
+'Dublin - all residential properties',
+'National excluding Dublin - all residential properties'
+)
+AND VALUE IS NOT NULL AND TRIM(VALUE) != ''
+GROUP BY SUBSTR(Month, 1, 4), &quot;Type of Residential Property&quot;
+)
+SELECT
+year,
+segment,
+avg_index,
+LAG(avg_index) OVER (PARTITION BY segment ORDER BY year) AS prev_year_index,
+ROUND(
+((avg_index - LAG(avg_index) OVER (PARTITION BY segment ORDER BY year)) /
+LAG(avg_index) OVER (PARTITION BY segment ORDER BY year)) * 100,
+2
+) AS yoy_growth_pct
+FROM AnnualIndex
+ORDER BY segment, year DESC;
+-- 5. POST-2015 CUMULATIVE INFLATION BY REGION
+WITH YearlySummary AS (
+SELECT
+SUBSTR(Month, 1, 4) AS year,
+&quot;Type of Residential Property&quot; AS region_type,
+ROUND(AVG(CAST(VALUE AS REAL)), 2) AS avg_index
+FROM housing_data
+WHERE &quot;Statistic Label&quot; = 'Residential Property Price Index'
+AND VALUE IS NOT NULL AND TRIM(VALUE) != ''
+GROUP BY SUBSTR(Month, 1, 4), &quot;Type of Residential Property&quot;
+)
+SELECT
+region_type,
+MAX(CASE WHEN year = '2015' THEN avg_index END) AS index_2015,
+MAX(CASE WHEN year = (SELECT MAX(year) FROM YearlySummary) THEN avg_index END) AS latest_year_index,
+ROUND(
+MAX(CASE WHEN year = (SELECT MAX(year) FROM YearlySummary) THEN avg_index END) - 100,
+2
+) AS cumulative_gain_since_2015_pct
+FROM YearlySummary
+GROUP BY region_type
+HAVING latest_year_index IS NOT NULL
+ORDER BY cumulative_gain_since_2015_pct DESC;</sql><current_tab id="0"/></tab_sql></sqlb_project>
